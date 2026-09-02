@@ -1,0 +1,296 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Fuel Tracker</title>
+  <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+</head>
+<body class="bg-gray-100 p-4 max-w-md mx-auto pb-12">
+  <h1 class="text-xl font-bold mb-4 text-center">Fuel Consumption Tracker</h1>
+  
+  <!-- Input Form -->
+  <form id="fuelForm" onsubmit="event.preventDefault(); addEntry();" class="bg-white p-4 rounded-xl shadow space-y-3 mb-6">
+    <div>
+      <label class="block text-xs font-semibold text-gray-600">Kilometers Driven</label>
+      <input type="number" id="distance" step="0.1" placeholder="e.g. 450" required class="w-full border p-2 rounded mt-1">
+    </div>
+    <div>
+      <label class="block text-xs font-semibold text-gray-600">Total Price Paid</label>
+      <input type="number" id="totalCost" step="0.01" placeholder="e.g. 500" required class="w-full border p-2 rounded mt-1">
+    </div>
+    <div>
+      <label class="block text-xs font-semibold text-gray-600">Price per Liter</label>
+      <input type="number" id="pricePerLiter" step="0.001" placeholder="22.25" required class="w-full border p-2 rounded mt-1">
+    </div>
+    <button type="submit" class="w-full bg-blue-600 text-white py-2 rounded-lg font-semibold hover:bg-blue-700 transition">Log Entry</button>
+  </form>
+
+  <!-- Single Value Monthly KPI Cards (Current Month Only) -->
+  <div class="grid grid-cols-2 gap-3 mb-6">
+    <div class="bg-white p-3 rounded-xl shadow border-l-4 border-blue-600">
+      <p class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total Spent (<span id="currentMonthLabel">This Month</span>)</p>
+      <p id="currSpentCard" class="text-lg font-extrabold text-gray-800 mt-1">0.00</p>
+    </div>
+    <div class="bg-white p-3 rounded-xl shadow border-l-4 border-emerald-500">
+      <p class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total Distance (<span id="currentMonthLabelDist">This Month</span>)</p>
+      <p id="currDistCard" class="text-lg font-extrabold text-gray-800 mt-1">0 KM</p>
+    </div>
+  </div>
+
+  <!-- Efficiency Chart -->
+  <div class="bg-white p-4 rounded-xl shadow mb-6">
+    <h2 class="text-sm font-bold text-gray-700 mb-2">Efficiency Over Time (KM/L)</h2>
+    <canvas id="kmPerLiterChart"></canvas>
+  </div>
+
+  <!-- Raw Data Table -->
+  <div class="bg-white p-4 rounded-xl shadow mb-6">
+    <div class="flex justify-between items-center mb-3">
+      <h2 class="text-sm font-bold text-gray-700">Raw Data History</h2>
+      <button id="clearData" type="button" onclick="clearLogs()" class="text-xs text-red-500 hover:underline">Clear All</button>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-xs border-collapse">
+        <thead>
+          <tr class="border-b bg-gray-50 text-gray-600">
+            <th class="p-2">Date</th>
+            <th class="p-2">KM</th>
+            <th class="p-2">Cost</th>
+            <th class="p-2">KM/L</th>
+            <th class="p-2 text-center">Action</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody" class="divide-y divide-gray-100">
+          <!-- Rows render here -->
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Monthly Pivot Summary Table -->
+  <div class="bg-white p-4 rounded-xl shadow">
+    <h2 class="text-sm font-bold text-gray-700 mb-3">Monthly Summary Pivot Table</h2>
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-xs border-collapse">
+        <thead>
+          <tr class="border-b bg-gray-50 text-gray-600">
+            <th class="p-2">Month</th>
+            <th class="p-2">Total Spent</th>
+            <th class="p-2">Total KM</th>
+            <th class="p-2">Avg KM/L</th>
+          </tr>
+        </thead>
+        <tbody id="pivotTableBody" class="divide-y divide-gray-100">
+          <!-- Pivot rows render here -->
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <script>
+    let rawLogs = JSON.parse(localStorage.getItem('fuel_logs') || '[]');
+    let myChart = null;
+
+    let currentDefaultPrice = localStorage.getItem('default_price') || '22.25';
+
+    let logs = rawLogs.map((entry, index) => {
+      if (!entry.id) {
+        entry.id = Date.now() + index;
+      }
+      return entry;
+    });
+    localStorage.setItem('fuel_logs', JSON.stringify(logs));
+
+    function setInitialPriceInput() {
+      const priceInput = document.getElementById('pricePerLiter');
+      priceInput.value = currentDefaultPrice;
+    }
+
+    function addEntry() {
+      const distanceInput = document.getElementById('distance');
+      const totalCostInput = document.getElementById('totalCost');
+      const pricePerLiterInput = document.getElementById('pricePerLiter');
+
+      const distance = parseFloat(distanceInput.value);
+      const totalCost = parseFloat(totalCostInput.value);
+      const pricePerLiter = parseFloat(pricePerLiterInput.value);
+
+      if (isNaN(distance) || isNaN(totalCost) || isNaN(pricePerLiter)) {
+        return;
+      }
+
+      currentDefaultPrice = pricePerLiter.toString();
+      localStorage.setItem('default_price', currentDefaultPrice);
+
+      const liters = totalCost / pricePerLiter;
+      const kmPerLiter = distance / liters;
+
+      const newEntry = {
+        id: Date.now(),
+        date: new Date().toISOString().split('T')[0],
+        distance: distance.toFixed(1),
+        totalCost: totalCost.toFixed(2),
+        pricePerLiter: pricePerLiter.toFixed(2),
+        liters: liters.toFixed(2),
+        kmPerLiter: kmPerLiter.toFixed(2)
+      };
+
+      logs.push(newEntry);
+      localStorage.setItem('fuel_logs', JSON.stringify(logs));
+
+      distanceInput.value = '';
+      totalCostInput.value = '';
+      setInitialPriceInput();
+
+      updateUI();
+    }
+
+    function deleteEntry(targetId) {
+      if (confirm('Delete this entry?')) {
+        logs = logs.filter(entry => Number(entry.id) !== Number(targetId));
+        localStorage.setItem('fuel_logs', JSON.stringify(logs));
+        updateUI();
+      }
+    }
+
+    function clearLogs() {
+      if (confirm('Are you sure you want to clear all fuel history?')) {
+        logs = [];
+        localStorage.removeItem('fuel_logs');
+        updateUI();
+      }
+    }
+
+    function renderMonthlyMetrics() {
+      const now = new Date();
+      const currYear = now.getFullYear();
+      const currMonth = now.getMonth();
+
+      const currentMonthKey = `${currYear}-${String(currMonth + 1).padStart(2, '0')}`;
+
+      const monthNames = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+      document.getElementById('currentMonthLabel').textContent = monthNames[currMonth];
+      document.getElementById('currentMonthLabelDist').textContent = monthNames[currMonth];
+
+      const currLogs = logs.filter(entry => entry.date.startsWith(currentMonthKey));
+
+      const currSpent = currLogs.reduce((sum, item) => sum + parseFloat(item.totalCost), 0);
+      const currDist = currLogs.reduce((sum, item) => sum + parseFloat(item.distance), 0);
+
+      document.getElementById('currSpentCard').textContent = currSpent.toFixed(2);
+      document.getElementById('currDistCard').textContent = `${currDist.toFixed(1)} KM`;
+    }
+
+    function renderTable() {
+      const tableBody = document.getElementById('tableBody');
+      tableBody.innerHTML = '';
+
+      if (logs.length === 0) {
+        tableBody.innerHTML = `<tr><td colspan="5" class="p-3 text-center text-gray-400">No data logged yet</td></tr>`;
+        return;
+      }
+
+      [...logs].reverse().forEach(entry => {
+        const row = document.createElement('tr');
+        row.innerHTML = `
+          <td class="p-2 font-medium text-gray-800">${entry.date}</td>
+          <td class="p-2">${entry.distance}</td>
+          <td class="p-2">${entry.totalCost}</td>
+          <td class="p-2 font-semibold text-blue-600">${entry.kmPerLiter}</td>
+          <td class="p-2 text-center">
+            <button type="button" onclick="deleteEntry(${entry.id})" class="text-red-500 hover:text-red-700 font-bold px-1">
+              ✕
+            </button>
+          </td>
+        `;
+        tableBody.appendChild(row);
+      });
+    }
+
+    function renderPivotTable() {
+      const pivotBody = document.getElementById('pivotTableBody');
+      pivotBody.innerHTML = '';
+
+      if (logs.length === 0) {
+        pivotBody.innerHTML = `<tr><td colspan="4" class="p-3 text-center text-gray-400">No data available for grouping</td></tr>`;
+        return;
+      }
+
+      const monthlyGroups = {};
+
+      logs.forEach(entry => {
+        const monthKey = entry.date.slice(0, 7);
+        if (!monthlyGroups[monthKey]) {
+          monthlyGroups[monthKey] = {
+            spent: 0,
+            distance: 0,
+            liters: 0
+          };
+        }
+        monthlyGroups[monthKey].spent += parseFloat(entry.totalCost);
+        monthlyGroups[monthKey].distance += parseFloat(entry.distance);
+        monthlyGroups[monthKey].liters += parseFloat(entry.liters);
+      });
+
+      const sortedMonths = Object.keys(monthlyGroups).sort().reverse();
+
+      sortedMonths.forEach(monthKey => {
+        const group = monthlyGroups[monthKey];
+        const avgEfficiency = group.liters > 0 ? (group.distance / group.liters).toFixed(2) : "0.00";
+
+        const row = document.createElement('tr');
+        row.innerHTML = `
+          <td class="p-2 font-semibold text-gray-800">${monthKey}</td>
+          <td class="p-2 font-medium text-emerald-600">${group.spent.toFixed(2)}</td>
+          <td class="p-2 font-medium text-blue-600">${group.distance.toFixed(1)} KM</td>
+          <td class="p-2 text-gray-600">${avgEfficiency}</td>
+        `;
+        pivotBody.appendChild(row);
+      });
+    }
+
+    function renderChart() {
+      const ctx = document.getElementById('kmPerLiterChart').getContext('2d');
+
+      if (myChart) {
+        myChart.destroy();
+      }
+
+      myChart = new Chart(ctx, {
+        type: 'line',
+        data: {
+          labels: logs.map(l => l.date),
+          datasets: [{
+            label: 'KM / Liter',
+            data: logs.map(l => l.kmPerLiter),
+            borderColor: '#2563eb',
+            backgroundColor: 'rgba(37, 99, 235, 0.1)',
+            fill: true,
+            tension: 0.2
+          }]
+        },
+        options: {
+          responsive: true,
+          scales: {
+            y: {
+              beginAtZero: false,
+              title: { display: true, text: 'KM / L' }
+            }
+          }
+        }
+      });
+    }
+
+    function updateUI() {
+      renderMonthlyMetrics();
+      renderTable();
+      renderPivotTable();
+      renderChart();
+    }
+
+    setInitialPriceInput();
+    updateUI();
+  </script>
+</body>
+</html>
