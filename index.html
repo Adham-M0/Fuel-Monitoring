@@ -23,17 +23,17 @@
       <label class="block text-xs font-semibold text-gray-600">Price per Liter</label>
       <input type="number" id="pricePerLiter" step="0.001" placeholder="22.25" required class="w-full border p-2 rounded mt-1">
     </div>
-    <button type="submit" class="w-full bg-blue-600 text-white py-2 rounded-lg font-semibold hover:bg-blue-700 transition">Log Entry</button>
+    <button type="submit" id="submitBtn" class="w-full bg-blue-600 text-white py-2 rounded-lg font-semibold hover:bg-blue-700 transition">Log Entry</button>
   </form>
 
   <!-- Single Value Monthly KPI Cards (Current Month Only) -->
   <div class="grid grid-cols-2 gap-3 mb-6">
     <div class="bg-white p-3 rounded-xl shadow border-l-4 border-blue-600">
-      <p class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total Spent (<span id="currentMonthLabel">This Month</span>)</p>
+      <p class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Spent (<span id="currentMonthLabel">This Month</span>)</p>
       <p id="currSpentCard" class="text-lg font-extrabold text-gray-800 mt-1">0.00</p>
     </div>
     <div class="bg-white p-3 rounded-xl shadow border-l-4 border-emerald-500">
-      <p class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Total Distance (<span id="currentMonthLabelDist">This Month</span>)</p>
+      <p class="text-[10px] font-bold uppercase tracking-wider text-gray-500">Distance (<span id="currentMonthLabelDist">This Month</span>)</p>
       <p id="currDistCard" class="text-lg font-extrabold text-gray-800 mt-1">0 KM</p>
     </div>
   </div>
@@ -88,26 +88,72 @@
     </div>
   </div>
 
-  <script>
-    let rawLogs = JSON.parse(localStorage.getItem('fuel_logs') || '[]');
+  <!-- Firebase Modular SDK Setup -->
+  <script type="module">
+    import { initializeApp } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-app.js";
+    import { 
+      getFirestore, 
+      collection, 
+      addDoc, 
+      deleteDoc, 
+      doc, 
+      onSnapshot, 
+      query, 
+      orderBy,
+      getDocs,
+      writeBatch
+    } from "https://www.gstatic.com/firebasejs/10.8.0/firebase-firestore.js";
+
+    // Import the functions you need from the SDKs you need
+    import { initializeApp } from "firebase/app";
+    import { getAnalytics } from "firebase/analytics";
+    // TODO: Add SDKs for Firebase products that you want to use
+    // https://firebase.google.com/docs/web/setup#available-libraries
+
+    // Your web app's Firebase configuration
+    // For Firebase JS SDK v7.20.0 and later, measurementId is optional
+    const firebaseConfig = {
+      apiKey: "AIzaSyBr_V5TLHfN_-zFV4Foe1UQeLIaecWENKw",
+      authDomain: "my-fuel-tracker-3ad29.firebaseapp.com",
+      projectId: "my-fuel-tracker-3ad29",
+      storageBucket: "my-fuel-tracker-3ad29.firebasestorage.app",
+      messagingSenderId: "748594307788",
+      appId: "1:748594307788:web:f26dbf96b3ccff067d9869",
+      measurementId: "G-STDDZLSKWR"
+    };
+
+    // Initialize Firebase
+    const app = initializeApp(firebaseConfig);
+    const analytics = getAnalytics(app);
+
+    // Initialize Firebase
+    const app = initializeApp(firebaseConfig);
+    const db = getFirestore(app);
+    const fuelCollection = collection(db, "fuel_logs");
+
+    let logs = [];
     let myChart = null;
-
     let currentDefaultPrice = localStorage.getItem('default_price') || '22.25';
-
-    let logs = rawLogs.map((entry, index) => {
-      if (!entry.id) {
-        entry.id = Date.now() + index;
-      }
-      return entry;
-    });
-    localStorage.setItem('fuel_logs', JSON.stringify(logs));
 
     function setInitialPriceInput() {
       const priceInput = document.getElementById('pricePerLiter');
       priceInput.value = currentDefaultPrice;
     }
 
-    function addEntry() {
+    // Real-time listener from Firestore
+    const q = query(fuelCollection, orderBy("date", "asc"));
+    onSnapshot(q, (snapshot) => {
+      logs = [];
+      snapshot.forEach((docSnap) => {
+        logs.push({
+          docId: docSnap.id,
+          ...docSnap.data()
+        });
+      });
+      updateUI();
+    });
+
+    window.addEntry = async function() {
       const distanceInput = document.getElementById('distance');
       const totalCostInput = document.getElementById('totalCost');
       const pricePerLiterInput = document.getElementById('pricePerLiter');
@@ -116,9 +162,7 @@
       const totalCost = parseFloat(totalCostInput.value);
       const pricePerLiter = parseFloat(pricePerLiterInput.value);
 
-      if (isNaN(distance) || isNaN(totalCost) || isNaN(pricePerLiter)) {
-        return;
-      }
+      if (isNaN(distance) || isNaN(totalCost) || isNaN(pricePerLiter)) return;
 
       currentDefaultPrice = pricePerLiter.toString();
       localStorage.setItem('default_price', currentDefaultPrice);
@@ -127,8 +171,8 @@
       const kmPerLiter = distance / liters;
 
       const newEntry = {
-        id: Date.now(),
         date: new Date().toISOString().split('T')[0],
+        timestamp: Date.now(),
         distance: distance.toFixed(1),
         totalCost: totalCost.toFixed(2),
         pricePerLiter: pricePerLiter.toFixed(2),
@@ -136,31 +180,40 @@
         kmPerLiter: kmPerLiter.toFixed(2)
       };
 
-      logs.push(newEntry);
-      localStorage.setItem('fuel_logs', JSON.stringify(logs));
+      try {
+        await addDoc(fuelCollection, newEntry);
+        distanceInput.value = '';
+        totalCostInput.value = '';
+        setInitialPriceInput();
+      } catch (err) {
+        alert("Error saving to Firebase: " + err.message);
+      }
+    };
 
-      distanceInput.value = '';
-      totalCostInput.value = '';
-      setInitialPriceInput();
-
-      updateUI();
-    }
-
-    function deleteEntry(targetId) {
+    window.deleteEntry = async function(docId) {
       if (confirm('Delete this entry?')) {
-        logs = logs.filter(entry => Number(entry.id) !== Number(targetId));
-        localStorage.setItem('fuel_logs', JSON.stringify(logs));
-        updateUI();
+        try {
+          await deleteDoc(doc(db, "fuel_logs", docId));
+        } catch (err) {
+          alert("Error deleting entry: " + err.message);
+        }
       }
-    }
+    };
 
-    function clearLogs() {
+    window.clearLogs = async function() {
       if (confirm('Are you sure you want to clear all fuel history?')) {
-        logs = [];
-        localStorage.removeItem('fuel_logs');
-        updateUI();
+        try {
+          const snapshot = await getDocs(fuelCollection);
+          const batch = writeBatch(db);
+          snapshot.docs.forEach((docSnap) => {
+            batch.delete(docSnap.ref);
+          });
+          await batch.commit();
+        } catch (err) {
+          alert("Error clearing logs: " + err.message);
+        }
       }
-    }
+    };
 
     function renderMonthlyMetrics() {
       const now = new Date();
@@ -199,7 +252,7 @@
           <td class="p-2">${entry.totalCost}</td>
           <td class="p-2 font-semibold text-blue-600">${entry.kmPerLiter}</td>
           <td class="p-2 text-center">
-            <button type="button" onclick="deleteEntry(${entry.id})" class="text-red-500 hover:text-red-700 font-bold px-1">
+            <button type="button" onclick="deleteEntry('${entry.docId}')" class="text-red-500 hover:text-red-700 font-bold px-1">
               ✕
             </button>
           </td>
@@ -222,11 +275,7 @@
       logs.forEach(entry => {
         const monthKey = entry.date.slice(0, 7);
         if (!monthlyGroups[monthKey]) {
-          monthlyGroups[monthKey] = {
-            spent: 0,
-            distance: 0,
-            liters: 0
-          };
+          monthlyGroups[monthKey] = { spent: 0, distance: 0, liters: 0 };
         }
         monthlyGroups[monthKey].spent += parseFloat(entry.totalCost);
         monthlyGroups[monthKey].distance += parseFloat(entry.distance);
@@ -253,9 +302,7 @@
     function renderChart() {
       const ctx = document.getElementById('kmPerLiterChart').getContext('2d');
 
-      if (myChart) {
-        myChart.destroy();
-      }
+      if (myChart) myChart.destroy();
 
       myChart = new Chart(ctx, {
         type: 'line',
@@ -290,7 +337,6 @@
     }
 
     setInitialPriceInput();
-    updateUI();
   </script>
 </body>
 </html>
