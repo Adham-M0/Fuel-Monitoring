@@ -58,6 +58,7 @@
             <th class="p-2">KM</th>
             <th class="p-2">Cost</th>
             <th class="p-2">KM/L</th>
+            <th class="p-2">EGP/KM</th>
             <th class="p-2 text-center">Action</th>
           </tr>
         </thead>
@@ -79,6 +80,7 @@
             <th class="p-2">Total Spent</th>
             <th class="p-2">Total KM</th>
             <th class="p-2">Avg KM/L</th>
+            <th class="p-2">EGP/KM</th>
           </tr>
         </thead>
         <tbody id="pivotTableBody" class="divide-y divide-gray-100">
@@ -245,7 +247,7 @@
       tableBody.innerHTML = '';
 
       if (logs.length === 0) {
-        tableBody.innerHTML = `<tr><td colspan="5" class="p-3 text-center text-gray-400">No data logged yet</td></tr>`;
+        tableBody.innerHTML = `<tr><td colspan="6" class="p-3 text-center text-gray-400">No data logged yet</td></tr>`;
         return;
       }
 
@@ -256,6 +258,7 @@
           <td class="p-2">${entry.distance}</td>
           <td class="p-2">${entry.totalCost}</td>
           <td class="p-2 font-semibold text-blue-600">${entry.kmPerLiter}</td>
+          <td class="p-2">${entry.distance > 0 ? (entry.totalCost / entry.distance).toFixed(2) : '0.00'}</td>
           <td class="p-2 text-center">
             <button type="button" onclick="deleteEntry('${entry.docId}')" class="text-red-500 hover:text-red-700 font-bold px-1">
               ✕
@@ -271,7 +274,7 @@
       pivotBody.innerHTML = '';
 
       if (logs.length === 0) {
-        pivotBody.innerHTML = `<tr><td colspan="4" class="p-3 text-center text-gray-400">No data available for grouping</td></tr>`;
+        pivotBody.innerHTML = `<tr><td colspan="5" class="p-3 text-center text-gray-400">No data available for grouping</td></tr>`;
         return;
       }
 
@@ -300,6 +303,7 @@
           <td class="p-2 font-medium text-emerald-600">${group.spent.toFixed(2)}</td>
           <td class="p-2 font-medium text-blue-600">${group.distance.toFixed(1)} KM</td>
           <td class="p-2 text-gray-600">${avgEfficiency}</td>
+          <td class="p-2 text-gray-600">${group.distance > 0 ? (group.spent / group.distance).toFixed(2) : '0.00'}</td>
         `;
         pivotBody.appendChild(row);
       });
